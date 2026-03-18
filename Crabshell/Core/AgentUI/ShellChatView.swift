@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct ContentView: View {
+struct ShellChatView: View {
     @StateObject private var viewModel = BridgeChatViewModel()
     @State private var draft = ""
     @State private var isSidebarVisible = false
@@ -629,5 +629,5 @@ private struct CrabshellTheme {
 }
 
 #Preview {
-    ContentView()
+    ShellChatView()
 }
