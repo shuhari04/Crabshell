@@ -167,6 +167,9 @@ final class BridgeChatViewModel: ObservableObject {
     @Published var workingDirectory = "/Users/leitong/Downloads/Crabshell"
     @Published var token = ""
     @Published var executionMode: ExecutionMode = .balanced
+    @Published private(set) var discoveredBridges: [DiscoveredBridge] = []
+    @Published private(set) var isDiscovering = false
+    @Published private(set) var discoveryError: String?
     @Published private(set) var messages: [BridgeChatMessage] = BridgeChatViewModel.placeholderMessages
     @Published private(set) var isRunning = false
     @Published private(set) var lastError: String?
@@ -175,8 +178,10 @@ final class BridgeChatViewModel: ObservableObject {
     @Published private(set) var bannerText: String?
 
     private let client = BridgeClient()
+    private let discoveryStore = BridgeDiscoveryStore()
     private var sessionID: String?
     private var pollingTask: Task<Void, Never>?
+    private var cancellables: Set<AnyCancellable> = []
 
     private static let baseURLKey = "bridge.baseURL"
     private static let workingDirectoryKey = "bridge.workingDirectory"
@@ -206,8 +211,67 @@ final class BridgeChatViewModel: ObservableObject {
         sessionID == nil ? "Not connected" : "Session \(sessionID?.prefix(8) ?? "")"
     }
 
+    init() {
+        discoveryStore.$discovered
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.discoveredBridges = $0 }
+            .store(in: &cancellables)
+
+        discoveryStore.$isBrowsing
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.isDiscovering = $0 }
+            .store(in: &cancellables)
+
+        discoveryStore.$errorText
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.discoveryError = $0 }
+            .store(in: &cancellables)
+    }
+
     func canSend(draft: String) -> Bool {
         draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false && isComposerDisabled == false
+    }
+
+    func startDiscovery() {
+        discoveryStore.start()
+    }
+
+    func stopDiscovery() {
+        discoveryStore.stop()
+    }
+
+    func applyDiscoveredBridge(_ bridge: DiscoveredBridge) {
+        baseURLString = bridge.urlString
+        if let workspaceHint = bridge.workspaceHint, workingDirectory.isEmpty {
+            workingDirectory = workspaceHint
+        }
+        bannerText = "已选择 \(bridge.name)。如启用了 token，请继续扫码或手动填入。"
+    }
+
+    func applyPairingCode(_ rawValue: String) {
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty == false else { return }
+
+        if let data = trimmed.data(using: .utf8),
+           let payload = try? JSONDecoder().decode(BridgePairingPayload.self, from: data) {
+            baseURLString = payload.url
+            if let token = payload.token, token.isEmpty == false {
+                self.token = token
+            }
+            if let workspace = payload.workspace, workspace.isEmpty == false {
+                workingDirectory = workspace
+            }
+            bannerText = "已导入 \(payload.name ?? "Mac Bridge") 配对信息。"
+            return
+        }
+
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            baseURLString = trimmed
+            bannerText = "已导入 bridge URL。"
+            return
+        }
+
+        lastError = "二维码内容无法识别。"
     }
 
     func bootstrapIfNeeded() async {

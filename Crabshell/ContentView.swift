@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var draft = ""
     @State private var isSidebarVisible = false
     @State private var isModelMenuVisible = false
+    @State private var isScannerPresented = false
     @FocusState private var isComposerFocused: Bool
 
     var body: some View {
@@ -34,6 +35,13 @@ struct ContentView: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.9), value: isModelMenuVisible)
         .task {
             await viewModel.bootstrapIfNeeded()
+        }
+        .sheet(isPresented: $isScannerPresented) {
+            QRCodeScannerSheet { code in
+                viewModel.applyPairingCode(code)
+                isScannerPresented = false
+            }
+            .ignoresSafeArea()
         }
     }
 
@@ -354,6 +362,69 @@ struct ContentView: View {
                     settingsField(title: "Workspace", text: $viewModel.workingDirectory, placeholder: "/Users/you/project")
                     settingsField(title: "Token", text: $viewModel.token, placeholder: "Optional bearer token")
 
+                    HStack(spacing: 12) {
+                        sidebarActionButton(title: viewModel.isDiscovering ? "Searching..." : "Find Nearby Mac", systemName: "dot.radiowaves.left.and.right") {
+                            viewModel.startDiscovery()
+                        }
+
+                        sidebarActionButton(title: "Scan QR", systemName: "qrcode.viewfinder") {
+                            isScannerPresented = true
+                        }
+                    }
+
+                    if viewModel.discoveredBridges.isEmpty == false {
+                        Text("Nearby Bridges")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(CrabshellTheme.secondaryText)
+                            .padding(.top, 4)
+
+                        ForEach(viewModel.discoveredBridges) { bridge in
+                            Button {
+                                viewModel.applyDiscoveredBridge(bridge)
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "desktopcomputer")
+                                        .foregroundStyle(.white)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(bridge.name)
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                        Text(bridge.urlString)
+                                            .font(.system(size: 12, weight: .regular, design: .monospaced))
+                                            .foregroundStyle(CrabshellTheme.subtleText)
+                                        if let workspaceHint = bridge.workspaceHint {
+                                            Text(workspaceHint)
+                                                .font(.system(size: 12, weight: .regular))
+                                                .foregroundStyle(CrabshellTheme.subtleText)
+                                        }
+                                    }
+                                    Spacer()
+                                    if bridge.tokenRequired {
+                                        Text("token")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundStyle(.black)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(Capsule().fill(Color.white))
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 12)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                        .fill(CrabshellTheme.card)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if let discoveryError = viewModel.discoveryError, discoveryError.isEmpty == false {
+                        Text(discoveryError)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color(red: 0.99, green: 0.72, blue: 0.58))
+                    }
+
                     Text("Execution Mode")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(CrabshellTheme.secondaryText)
@@ -451,6 +522,24 @@ struct ContentView: View {
                         .fill(CrabshellTheme.card)
                 )
         }
+    }
+
+    private func sidebarActionButton(title: String, systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: systemName)
+                Text(title)
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(.white)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func iconButton(systemName: String, action: @escaping () -> Void) -> some View {
